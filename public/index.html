@@ -167,11 +167,14 @@ const SP={
     }
     throw new Error("No encuentro esta canción en Spotify. Usa una ficha o pulsa Revelar.");
   },
-  async play(s,uri){
+  async play(s,uri,alive=()=>true){
+    const stale=()=>{const e=new Error("stale");e.stale=true;return e};
     uri=uri||await this.find(s);
+    if(!alive())throw stale();
     let d=[];
     for(let k=0;k<3&&!d.length;k++){if(k)await new Promise(r=>setTimeout(r,1200));d=(await this.api("/me/player/devices")).devices||[]}
     const dev=d.find(x=>x.is_active)||d.find(x=>x.type==="Smartphone")||d[0];
+    if(!alive())throw stale();
     const body=JSON.stringify({uris:[uri],position_ms:0});
     if(dev){await this.api("/me/player/play?device_id="+dev.id,{method:"PUT",body});return uri}
     try{await this.api("/me/player/play",{method:"PUT",body});return uri}
@@ -191,7 +194,8 @@ function tick(){
 }
 function runTimer(){T.state="playing";T.since=Date.now();clearInterval(T.iv);T.iv=setInterval(tick,200)}
 function haltTimer(){T.elapsed=now();if(T.state!=="idle")T.state="paused";clearInterval(T.iv)}
-function resetTimer(){clearInterval(T.iv);Object.assign(T,{uri:null,state:"idle",elapsed:0,extra:false})}
+let seq=0;
+function resetTimer(){seq++;clearInterval(T.iv);Object.assign(T,{card:null,uri:null,state:"idle",elapsed:0,extra:false})}
 
 /* ---------- Sonidos ---------- */
 function sfx(ok){
@@ -374,8 +378,9 @@ function act(a,i,g){
   if(a==="spout"){["access","refresh","exp"].forEach(k=>SP.set(k,null));msg="";render();return}
   if(a==="play"||a==="replay"){
     waking=false;msg="";const back=T.state;T.state="loading";if(a==="play")render();clearInterval(T.iv);
-    SP.play(SONGS[S.card],T.uri).then(uri=>{T.uri=uri;T.elapsed=0;T.extra=false;runTimer()})
-      .catch(e=>{T.state=a==="replay"?back:"idle";
+    const my=++seq,card=S.card,alive=()=>my===seq&&S.card===card;
+    SP.play(SONGS[card],T.card===card?T.uri:null,alive).then(uri=>{if(!alive()){SP.pause();return}T.card=card;T.uri=uri;T.elapsed=0;T.extra=false;runTimer()})
+      .catch(e=>{if(e.stale||!alive())return;T.state=a==="replay"?back:"idle";
         if(e.nodev){T.state="idle";waking=true;msg="Spotify está dormido. Pulsa «Despertar Spotify», dale al play a cualquier canción y vuelve aquí: la de Hitazo empezará sola."}
         else msg=e.status===403?"Spotify no deja reproducir: hace falta Premium y que tu cuenta esté añadida en el panel de la app.":e.message})
       .finally(render);
