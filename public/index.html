@@ -282,7 +282,13 @@ function playView(){
     return `<button class="slot ${S.slot===i?"sel":""}" data-a="slot" data-i="${i}">${S.slot===i?"Aquí va la canción":"＋ "+lab}</button>`};
   const card=(i,cls="")=>{const x=SONGS[i];return `<div class="c ${cls}" style="--d:${DEC[Math.floor(x[2]/10)*10]||"#888"}"><div class="y">${x[2]}</div><div><div class="t">${esc(x[0])}</div><div class="a">${esc(x[1])}</div></div></div>`};
   if(done){(S.result?sorted(p):tl).forEach(i=>rows.push(card(i,i===S.card?"new":"")));if(!S.result)rows.splice(S.slot,0,card(S.card,"bad"))}
-  else{tl.forEach((c,i)=>{rows.push(slot(i));rows.push(card(c))});rows.push(slot(tl.length))}
+  else{
+    // Un hueco sobra si cualquier canción que cabe en él también cabe en el de al lado:
+    // entre dos tarjetas del mismo año, antes del año más antiguo posible o después del más reciente.
+    const ys=pool().map(i=>SONGS[i][2]),minY=Math.min(...ys),maxY=Math.max(...ys),yr=i=>SONGS[tl[i]][2];
+    const show=i=>i===0?!(tl.length&&yr(0)<=minY):i===tl.length?!(yr(i-1)>=maxY):yr(i-1)!==yr(i);
+    tl.forEach((c,i)=>{if(show(i))rows.push(slot(i));rows.push(card(c))});if(show(tl.length))rows.push(slot(tl.length));
+  }
   return `<div class="chips">${chips}</div>
   <div class="turn"><h2>Turno de ${esc(p.name)}</h2><div class="meta">${p.cards.length} de ${S.target} tarjetas</div></div>
   ${S.players.some(x=>x.cards.length>=S.target)&&!done?`<p class="flag">🏁 ${esc(S.players.filter(x=>x.cards.length>=S.target).map(x=>x.name).join(" y "))} ya ${S.players.filter(x=>x.cards.length>=S.target).length>1?"tienen":"tiene"} ${S.target}. Se termina la ronda y, si hay empate, desempate.</p>`:""}
