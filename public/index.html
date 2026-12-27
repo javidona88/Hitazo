@@ -400,6 +400,11 @@ function makeQ(c,force){
   const feat=s[1].includes(" ft. ")?s[1].split(" ft. ")[1]:null;
   const types=["titulo","titulo","artista","artista","anio","anio"];
   if(co)types.push("pais");if(sameYear.length)types.push("mismoAnio","mismoAnio");if(sameArt.length)types.push("mismoArtista","mismoArtista");if(feat)types.push("colabora","colabora");
+  types.push("antes","antes","despues","despues");
+  if(sameArt.length>=2)types.push("noMismoArtista","noMismoArtista");
+  const own=sameArt.filter(i=>mainOf(SONGS[i][1])===main);
+  if(new Set(own.map(i=>SONGS[i][2])).size>=3)types.push("primera","primera");
+  if(co)types.push("mismoPais","mismoPais");
   const t=force||types[Math.random()*types.length|0];
   const near=shuffle(all.filter(i=>i!==c&&SONGS[i][3]===s[3]&&Math.abs(SONGS[i][2]-s[2])<=10)).concat(shuffle(all.slice()));
   const lab=i=>SONGS[i][0]+" — "+SONGS[i][1];
@@ -419,16 +424,39 @@ function makeQ(c,force){
   else if(t==="mismoArtista"){text="¿Cuál de estas canciones es del mismo artista que la que está sonando?";
     right=SONGS[sameArt[Math.random()*sameArt.length|0]][0];
     pick(near.filter(i=>SONGS[i][4]===s[4]).concat(near),i=>SONGS[i][1].includes(main)?null:SONGS[i][0])}
+  else if(t==="antes"||t==="despues"){const ant=t==="antes";
+    text=ant?"¿Cuál de estas canciones salió ANTES que la que está sonando?":"¿Cuál de estas canciones salió DESPUÉS que la que está sonando?";
+    const ok=i=>ant?SONGS[i][2]<=s[2]-3:SONGS[i][2]>=s[2]+3,bad=i=>ant?SONGS[i][2]>=s[2]+3:SONGS[i][2]<=s[2]-3;
+    const r=near.find(i=>ok(i)&&!SONGS[i][1].includes(main));if(r===undefined)return makeQ(c,"anio");
+    right=lab(r);pick(near,i=>bad(i)&&!SONGS[i][1].includes(main)?lab(i):null)}
+  else if(t==="noMismoArtista"){text="¿Cuál de estas canciones NO es del artista de la que está sonando?";
+    const two=shuffle(sameArt.slice()).filter((i,k,a)=>a.findIndex(j=>SONGS[j][0]===SONGS[i][0])===k).slice(0,2);if(two.length<2)return makeQ(c,"anio");
+    const r=near.find(i=>!SONGS[i][1].includes(main)&&SONGS[i][4]===s[4])??near.find(i=>!SONGS[i][1].includes(main));
+    right=SONGS[r][0];others=two.map(i=>SONGS[i][0]).filter(v=>v!==right)}
+  else if(t==="primera"){text="De estas canciones del mismo artista que la que está sonando, ¿cuál salió primero?";
+    const byYear={};shuffle(own.slice()).forEach(i=>{byYear[SONGS[i][2]]??=i});
+    const three=shuffle(Object.values(byYear)).slice(0,3).sort((a,b)=>SONGS[a][2]-SONGS[b][2]);
+    right=SONGS[three[0]][0];others=three.slice(1).map(i=>SONGS[i][0])}
+  else if(t==="mismoPais"){text="¿Cuál de estos artistas es del mismo país que quien canta la canción que está sonando?";
+    const arts=shuffle([...new Set(near.map(i=>mainOf(SONGS[i][1])))]).filter(a=>a!==main&&countryOf(a));
+    const r=arts.find(a=>countryOf(a)[1]===co[1]);if(!r)return makeQ(c,"anio");right=r;
+    pick(arts.map(a=>a),a=>countryOf(a)[1]!==co[1]?a:null)}
   else{text="¿Quién colabora en la canción que está sonando?";right=feat;
     pick(near.filter(i=>SONGS[i][1].includes(" ft. ")).concat(near),i=>{const a=SONGS[i][1];if(a.includes(main))return null;const f=a.includes(" ft. ")?a.split(" ft. ")[1]:mainOf(a);return f===feat?null:f})}
   if(others.length<2)return makeQ(c,"anio");
   let opts=shuffle([right,...others]);if(t==="anio")opts.sort((a,b)=>a-b);
+  if(new Set(opts).size<3)return makeQ(c,"anio");
   return {type:t,text,opts,ans:opts.indexOf(right)};
 }
+// Recuerda las últimas canciones preguntadas (también de otras partidas) para no repetirlas.
+const seenKey=c=>SONGS[c][0]+"|"+SONGS[c][1];
+const getSeen=()=>{try{return JSON.parse(localStorage.getItem("hz-seen")||"[]")}catch(e){return[]}};
+const addSeen=c=>{try{const a=getSeen().filter(k=>k!==seenKey(c));a.push(seenKey(c));localStorage.setItem("hz-seen",JSON.stringify(a.slice(-500)))}catch(e){}};
 function qStart(){
   resetTimer();msg="";waking=false;S.slot=null;S.result=null;
-  let c=draw();if(c===undefined){S.used=[];S.deck=[];c=draw()}
-  S.card=c;S.used=[...(S.used||[]),c];
+  const seen=new Set(getSeen());let c;
+  for(let k=0;k<40;k++){c=draw();if(c===undefined){S.used=[];S.deck=[];c=draw()}if(!seen.has(seenKey(c)))break}
+  S.card=c;S.used=[...(S.used||[]),c];addSeen(c);
   S.q={...makeQ(c),asker:S.cur,turn:S.cur,removed:-1,rebote:false,done:false,res:null,pick:-1,gain:0};S.phase="quiz";
 }
 function quizView(){
@@ -447,6 +475,7 @@ function quizView(){
   return `<div class="chips">${chips}</div>
   <div class="turn"><h2>${q.rebote&&!q.done?"Rebote para "+esc(p.name):"Turno de "+esc(asker)}</h2><div class="meta">${q.done?"":q.rebote?"Vale 1 punto":"Vale 2 puntos"}</div></div>
   ${q.rebote&&!q.done?`<p class="flag">${esc(asker)} ha fallado. ${esc(p.name)} responde con las dos opciones que quedan.</p>`:""}
+  ${!q.done&&!q.rebote?`<button class="dan" style="width:100%;margin-bottom:14px" data-a="qskip">⤼ Saltar pregunta (ya ha salido)</button>`:""}
   ${media}
   <section class="panel quiz"><h3>${esc(q.text)}</h3><div class="opts2">${q.opts.map(opt).join("")}</div></section>
   ${tail}`;
@@ -509,6 +538,7 @@ function act(a,i,g){
     if(T2.kind==="year")T2.best.forEach(k=>{const g=m===0?2:1;T2.gain[k]=g;S.players[k].pts=(S.players[k].pts||0)+g});
     sfx(T2.kind==="year"||T2.best.length===1);render();scrollTo({top:0,behavior:"smooth"});return}
   if(a==="tieagain"){startTie(S.tie.best);render();return}
+  if(a==="qskip"){if(!S.q||S.q.done||S.q.rebote)return;if(T.state==="playing"||T.state==="loading")SP.pause();qStart();render();return}
   if(a==="qans"){const q=S.q;if(!q||q.done)return;
     const end=()=>{if(T.state==="playing"||T.state==="loading")SP.pause();resetTimer();msg="";render()};
     if(i===q.ans){q.gain=q.rebote?1:2;S.players[q.turn].pts=(S.players[q.turn].pts||0)+q.gain;q.res="ok";q.done=true;sfx(true);end();return}
